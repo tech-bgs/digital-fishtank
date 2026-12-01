@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>물고기 어항 시제품</title>
+<style>
+/* 까만 어항 화면이 주인공. 나머지는 어두운 조작판 */
+:root {
+  --bg: #07090B;
+  --panel: #11161A;
+  --line: #222B31;
+  --fg: #E6EEF0;
+  --muted: #8A989E;
+  --fish: #5FD6E8;
+  --food: #E8862A;
+  --warn: #FFB347;
+  --bad: #FF6B5E;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif; }
+.wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-size: 20px; margin: 0; }
+.sub { color: var(--muted); margin: 2px 0 0; }
+.tank { position: relative; width: 100%; aspect-ratio: 456 / 280; background: #000; border-radius: 10px; border: 1px solid var(--line); overflow: hidden; cursor: crosshair; }
+canvas { width: 100%; height: 100%; display: block; }
+.size { position: absolute; right: 10px; bottom: 6px; color: #2f3c42; font-size: 12px; pointer-events: none; }
+.panel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.between { justify-content: space-between; }
+.bar { height: 10px; background: #1d2529; border-radius: 6px; overflow: hidden; margin-top: 6px; }
+.bar > i { display: block; height: 100%; width: 100%; background: var(--fish); transition: width .3s, background-color .3s; }
+.state { font-size: 18px; font-weight: 700; margin-top: 6px; }
+.log { color: var(--muted); font-size: 12px; margin: 4px 0 0; min-height: 18px; }
+select { max-width: 100%; min-width: 0; }
+button, select { background: #1a2227; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font: inherit; cursor: pointer; }
+button.primary { background: var(--food); border-color: var(--food); color: #160b02; font-weight: 700; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--fish); outline-offset: 2px; }
+label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.mt { margin-top: 10px; }
+@media (max-width: 640px) { .panel { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>물고기 어항 시제품</h1>
+    <p class="sub">보드에 넣기 전에 물고기 모양과 움직임을 맞춰 보는 화면이에요. 어항을 누르면 그 자리 위에서 먹이가 떨어져요.</p>
+  </header>
+
+  <div class="tank" id="tank">
+    <canvas id="c" width="456" height="280" aria-label="물고기 어항"></canvas>
+    <span class="size">456 × 280 · 보드 화면과 같은 비율</span>
+  </div>
+
+  <div class="panel">
+    <div class="card">
+      <div class="row between"><span>배부름</span><span id="hval">–</span></div>
+      <div class="bar"><i id="hbar"></i></div>
+      <div class="state" id="state">–</div>
+      <p class="log" id="log"></p>
+    </div>
+    <div class="card">
+      <div class="row">
+        <button class="primary" id="feed">먹이 주기 (먹이통 버튼)</button>
+        <button id="full">배부르게</button>
+        <button id="starve">굶기기</button>
+      </div>
+      <div class="row mt">
+        <label for="speed">시간 속도</label>
+        <select id="speed">
+          <option value="1">실제 시간 (12시간쯤 지나면 배고파짐)</option>
+          <option value="60">60배 빠르게</option>
+          <option value="720" selected>720배 (1분에 12시간)</option>
+        </select>
+      </div>
+      <div class="row mt">
+        <label><input type="checkbox" id="mirror"> 큐브용 좌우 뒤집기</label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  // 보드로 옮기기 쉽게 선·원·호만으로 그린다 (보드에서도 같은 함수로 그릴 수 있음)
+  const W = 456, H = 280, FLOOR = H - 14;
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+
+  // 배부름: 100 = 배부름, 0 = 아픔. 실제 시간으로 16시간이면 100 → 0 (30 아래 '배고파요'는 약 11시간 뒤)
+  const RATE = 100 / (16 * 3600);
+  const S = { hunger: 100 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('fishtank') || 'null');
+    if (saved) S.hunger = Math.max(0, saved.hunger - ((Date.now() - saved.t) / 1000) * RATE); // 꺼져 있던 시간만큼 배고파짐
+  } catch (e) { /* 저장 못 해도 동작은 계속 */ }
+  const save = () => { try { localStorage.setItem('fishtank', JSON.stringify({ hunger: S.hunger, t: Date.now() })); } catch (e) {} };
+
+  let speed = 720, mirror = false, time = 0, lastLog = '';
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  const fish = { x: W * 0.5, y: H * 0.42, vx: 18, vy: 0, face: 1, tail: 0, target: null, tTimer: 0, chomp: 0, bubbleIn: 2, tilt: 0 };
+  const foods = [];
+  const bubbles = [];
+  const weeds = [{ x: 64, h: 62, ph: 0 }, { x: 96, h: 40, ph: 1.3 }, { x: 352, h: 74, ph: 2.1 }, { x: 388, h: 50, ph: 0.7 }];
+
+  function mood(h) {
+    if (h >= 95) return ['배불러요', 'var(--fish)'];
+    if (h >= 60) return ['기분 좋아요', 'var(--fish)'];
+    if (h >= 30) return ['출출해요', 'var(--fish)'];
+    if (h >= 10) return ['배고파요', 'var(--warn)'];
+    if (h > 0) return ['기운이 없어요', 'var(--bad)'];
+    return ['아파요 · 먹이를 주면 회복해요', 'var(--bad)'];
+  }
+  function say(msg) { lastLog = msg; }
+
+  // 배고픔에 따라 헤엄치는 범위와 속도가 달라짐
+  function zone(h) {
+    if (h <= 0) return { y0: FLOOR - 12, y1: FLOOR - 10, sp: 3 };
+    if (h < 10) return { y0: H - 70, y1: FLOOR - 14, sp: 12 };
+    if (h < 30) return { y0: H * 0.5, y1: FLOOR - 20, sp: 22 };
+    return { y0: 36, y1: H - 60, sp: 38 };
+  }
+
+  function dropFood(x) {
+    const n = Math.round(rand(6, 9));
+    for (let i = 0; i < n; i++) {
+      foods.push({ x: clamp(x + rand(-16, 16), 12, W - 12), y: -4 - rand(0, 22), vx: rand(-6, 6), vy: rand(4, 10),
+        r: rand(1.6, 2.6), c: Math.random() < 0.5 ? '#F2A33A' : '#FFD35C', ph: rand(0, 6), age: 0, rest: 0 });
+    }
+    say(S.hunger >= 97 ? '먹이를 줬지만 배불러서 관심이 없어요' : '먹이가 떨어지고 있어요');
+  }
+
+  function update(dt) {
+    time += dt;
+    S.hunger = clamp(S.hunger - RATE * speed * dt, 0, 100);
+    const h = S.hunger, z = zone(h);
+
+    // 먹을 먹이 고르기: 떨어진 지 0.6초 뒤에 알아챔. 배부르면 무시
+    let goal = null;
+    if (h < 97) {
+      let best = 1e9;
+      for (const f of foods) {
+        if (f.age < 0.6) continue;
+        const d = Math.hypot(f.x - fish.x, f.y - fish.y);
+        if (d < best) { best = d; goal = f; }
+      }
+    }
+    let maxSp = z.sp;
+    let tx, ty;
+    if (goal) {
+      tx = goal.x; ty = goal.y; maxSp = Math.max(z.sp * 1.5, 8);
+    } else {
+      fish.tTimer -= dt;
+      const t = fish.target;
+      if (!t || fish.tTimer <= 0 || Math.hypot(t.x - fish.x, t.y - fish.y) < 12 || t.y < z.y0 - 5 || t.y > z.y1 + 5) {
+        fish.target = { x: rand(40, W - 40), y: rand(z.y0, z.y1) };
+        fish.tTimer = rand(3, 8);
+      }
+      tx = fish.target.x; ty = fish.target.y;
+    }
+    // 부드럽게 방향 바꾸기
+    const dx = tx - fish.x, dy = ty - fish.y, dl = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, dt * (goal ? 2.4 : 1.4));
+    fish.vx += (dx / dl * maxSp - fish.vx) * k;
+    fish.vy += (dy / dl * maxSp * 0.6 - fish.vy) * k;
+    fish.x = clamp(fish.x + fish.vx * dt, 30, W - 30);
+    fish.y = clamp(fish.y + fish.vy * dt, 18, FLOOR - 10);
+    if (Math.abs(fish.vx) > 2) fish.face += (Math.sign(fish.vx) - fish.face) * Math.min(1, dt * 5); // 돌 때 몸이 접히는 느낌
+    fish.tail += dt * (3 + Math.hypot(fish.vx, fish.vy) * 0.22);
+    fish.chomp = Math.max(0, fish.chomp - dt);
+    const tiltGoal = h <= 0 ? 0.55 : clamp(fish.vy / 60, -0.35, 0.35);
+    fish.tilt += (tiltGoal - fish.tilt) * Math.min(1, dt * 3);
+
+    // 먹기
+    const mouthX = fish.x + 20 * Math.sign(fish.face || 1), mouthY = fish.y;
+    for (let i = foods.length - 1; i >= 0; i--) {
+      const f = foods[i];
+      if (h < 100 && Math.hypot(f.x - mouthX, f.y - mouthY) < 10) {
+        foods.splice(i, 1);
+        const was = S.hunger;
+        S.hunger = Math.min(100, S.hunger + 9);
+        fish.chomp = 0.25;
+        bubbles.push({ x: mouthX, y: mouthY - 4, r: 2, vy: rand(16, 22), ph: rand(0, 6) });
+        say(was <= 0 ? '먹이를 먹고 기운을 차리고 있어요' : '냠! 먹이를 먹었어요');
+      }
+    }
+
+    // 먹이: 천천히 가라앉고, 바닥에 20초 있으면 사라짐
+    for (let i = foods.length - 1; i >= 0; i--) {
+      const f = foods[i];
+      f.age += dt;
+      if (f.y < FLOOR) {
+        f.vy = Math.min(f.vy + 30 * dt, 16 + f.r * 3);
+        f.vx *= 1 - dt * 1.5;
+        f.x += f.vx * dt + Math.sin(time * 2 + f.ph) * 6 * dt;
+        f.y += f.vy * dt;
+        if (f.y >= FLOOR) f.y = FLOOR;
+      } else f.rest += dt;
+      if (f.rest > 20 || f.age > 60) foods.splice(i, 1);
+    }
+
+    // 물방울: 배부를수록 자주
+    fish.bubbleIn -= dt;
+    if (fish.bubbleIn <= 0 && h > 0) {
+      bubbles.push({ x: mouthX, y: mouthY - 3, r: rand(1.5, 3.5), vy: rand(14, 24), ph: rand(0, 6) });
+      fish.bubbleIn = h >= 30 ? rand(1.5, 4) : rand(5, 9);
+    }
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i];
+      b.y -= b.vy * dt;
+      b.x += Math.sin(time * 3 + b.ph) * 8 * dt;
+      if (b.y < -6) bubbles.splice(i, 1);
+    }
+  }
+
+  function glow(color, blur) { ctx.strokeStyle = color; ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = blur; }
+
+  function drawFish() {
+    const h = S.hunger;
+    // 배고플수록 색이 흐려지고, 아프면 회색
+    const bright = h <= 0 ? 0 : clamp(0.35 + h / 45, 0.35, 1);
+    const body = h <= 0 ? 'rgb(110,125,130)' : `rgba(95,214,232,${bright})`;
+    const stripe = h <= 0 ? 'rgb(90,100,105)' : `rgba(63,169,245,${bright})`;
+    ctx.save();
+    ctx.translate(fish.x, fish.y);
+    ctx.rotate(fish.tilt * Math.sign(fish.face || 1));
+    ctx.scale(fish.face, 1);
+    ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    glow(body, 8);
+    // 몸통
+    ctx.beginPath();
+    ctx.moveTo(21, 0);
+    ctx.quadraticCurveTo(4, -15, -15, 0);
+    ctx.quadraticCurveTo(4, 15, 21, 0);
+    ctx.stroke();
+    // 꼬리 (흔들림)
+    const wag = Math.sin(fish.tail) * 0.35;
+    ctx.save();
+    ctx.translate(-15, 0); ctx.rotate(wag);
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(-12, -9); ctx.lineTo(-12, 9); ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+    // 줄무늬 (((
+    glow(stripe, 6);
+    for (const cx of [-5, 1, 7]) { ctx.beginPath(); ctx.arc(cx + 8, 0, 7, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke(); }
+    // 눈
+    glow(h <= 0 ? 'rgb(140,140,140)' : '#FFD35C', 6);
+    ctx.beginPath();
+    if (h <= 0) { ctx.moveTo(11, -5); ctx.lineTo(15, -1); ctx.moveTo(15, -5); ctx.lineTo(11, -1); ctx.stroke(); } // 아플 때 X 눈
+    else { ctx.arc(13, -3, 1.8, 0, Math.PI * 2); ctx.fill(); }
+    // 입: 먹을 때 벌어짐
+    if (fish.chomp > 0) {
+      glow(body, 6);
+      ctx.beginPath(); ctx.moveTo(20, -1); ctx.lineTo(25, -4); ctx.moveTo(20, 1); ctx.lineTo(25, 4); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    if (mirror) ctx.setTransform(-1, 0, 0, 1, W, 0); // 큐브는 거울처럼 좌우가 뒤집혀 보여서 미리 뒤집음
+
+    // 수초
+    ctx.lineWidth = 2; ctx.lineCap = 'round';
+    glow('#3DDC84', 6);
+    for (const w of weeds) {
+      ctx.beginPath();
+      ctx.moveTo(w.x, FLOOR);
+      const seg = 8;
+      for (let i = 1; i <= seg; i++) {
+        const yy = FLOOR - (w.h / seg) * i;
+        const xx = w.x + Math.sin(time * 1.2 + w.ph + i * 0.5) * i * 1.1;
+        ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+    }
+    // 먹이
+    for (const f of foods) {
+      const a = f.rest > 15 ? Math.max(0, 1 - (f.rest - 15) / 5) : 1;
+      ctx.globalAlpha = a;
+      glow(f.c, 6);
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // 물방울
+    ctx.lineWidth = 1.5;
+    glow('#4AA8FF', 5);
+    for (const b of bubbles) { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke(); }
+    drawFish();
+  }
+
+  // 화면 정보
+  const hval = document.getElementById('hval'), hbar = document.getElementById('hbar');
+  const stateEl = document.getElementById('state'), logEl = document.getElementById('log');
+  function renderPanel() {
+    const h = S.hunger, [m, col] = mood(h);
+    hval.textContent = Math.round(h) + ' / 100';
+    hbar.style.width = h + '%';
+    hbar.style.backgroundColor = col;
+    stateEl.textContent = m;
+    stateEl.style.color = col;
+    logEl.textContent = lastLog;
+  }
+
+  let prev = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  setInterval(renderPanel, 200);
+  setInterval(save, 3000);
+  window.addEventListener('beforeunload', save);
+
+  // 조작
+  document.getElementById('tank').addEventListener('click', (e) => {
+    const r = cv.getBoundingClientRect();
+    let x = (e.clientX - r.left) / r.width * W;
+    if (mirror) x = W - x;
+    dropFood(x);
+  });
+  document.getElementById('feed').addEventListener('click', () => dropFood(W * rand(0.3, 0.7)));
+  document.getElementById('full').addEventListener('click', () => { S.hunger = 100; say('배부른 상태로 바꿨어요'); });
+  document.getElementById('starve').addEventListener('click', () => { S.hunger = 5; say('굶은 상태로 바꿨어요'); });
+  document.getElementById('speed').addEventListener('change', (e) => { speed = +e.target.value; });
+  document.getElementById('mirror').addEventListener('change', (e) => { mirror = e.target.checked; });
+  renderPanel();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# 빌드 결과
+build/
+
+# 영상·레퍼런스·작업용 이미지 (저장소에 넣지 않음)
+*.mov
+*.MOV
+*.mp4
+Snipaste_*.png
+pngtree-*.png
+제목 없는 디자인.png
+귀여운물고기_시제작.png
+
+# 맥
+.DS_Store
