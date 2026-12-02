@@ -89,7 +89,7 @@ M5StickS3가 ESP-NOW broadcast로 `"FISHFOOD"` + 세기 + 번호를 3번 보냅�
 
 ## 라이선스
 
-MIT. 자유롭게 쓰고, 고치고, 나눠도 됩니다 (출처만 남겨 주세요). 단, `FreeMonoBold*.h` 글꼴 파일은 Adafruit GFX 라이브러리의 것이라 원래 라이선스(GNU FreeFont)를 따릅니다. 자세한 내용은 [LICENSE](LICENSE)를 보세요.
+MIT. 자유롭게 쓰고, 고치고, 나눠도 됩니다 (출처만 남겨 주세요). 단, `FreeMonoBold*.h` 글꼴 파일은 Adafruit GFX 라이브러리의 것이라 원래 라이선스(GNU FreeFont)를 따릅니다. 자세한 내용은 [LICENSE](LICENSE)와 [THIRD_PARTY.md](THIRD_PARTY.md)를 보세요.
 
 ## 만든 곳
 

@@ -20,7 +20,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----
-fishtank_amoled/FreeMonoBold12pt7b.h and fishtank_amoled/FreeMonoBold18pt7b.h
-are font files from the Adafruit GFX Library, converted from GNU FreeFont
-(GPLv3 with font exception). They are not covered by this license.
