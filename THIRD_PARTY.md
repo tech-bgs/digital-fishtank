@@ -4,4 +4,4 @@
 
 | 파일 | 출처 | 라이선스 |
 |---|---|---|
-| `fishtank_amoled/FreeMonoBold12pt7b.h`, `fishtank_amoled/FreeMonoBold18pt7b.h` | Adafruit GFX Library (GNU FreeFont에서 변환) | GPLv3 + font exception |
+| `fishtank_amoled/FreeMonoBold12pt7b.h`, `fishtank_amoled/FreeMonoBold18pt7b.h`, `fishtank_finger/`의 같은 파일 두 개 | Adafruit GFX Library (GNU FreeFont에서 변환) | GPLv3 + font exception |
